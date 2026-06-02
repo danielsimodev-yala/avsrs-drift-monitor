@@ -18,7 +18,7 @@ SAFETY: Only SELECT statements are issued. No DML or DDL is executed by this cla
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from avsrs_drift_monitor.historian.base import HistorianBase, TelemetryRecord
@@ -28,9 +28,9 @@ _ISO_FMT = "%Y-%m-%dT%H:%M:%S.%f"
 
 def _parse_ts(raw: str) -> datetime:
     try:
-        return datetime.fromisoformat(raw).replace(tzinfo=timezone.utc)
+        return datetime.fromisoformat(raw).replace(tzinfo=UTC)
     except ValueError:
-        return datetime.strptime(raw, _ISO_FMT).replace(tzinfo=timezone.utc)
+        return datetime.strptime(raw, _ISO_FMT).replace(tzinfo=UTC)
 
 
 class SqliteHistorian(HistorianBase):
@@ -113,7 +113,7 @@ class SqliteHistorian(HistorianBase):
             quality=float(row["quality"]),
         )
 
-    def __enter__(self) -> "SqliteHistorian":
+    def __enter__(self) -> SqliteHistorian:
         return self
 
     def __exit__(self, *_: object) -> None:

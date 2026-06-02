@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -10,7 +10,7 @@ from avsrs_drift_monitor.detectors.base import Severity
 from avsrs_drift_monitor.detectors.ewma import EWMADetector
 from avsrs_drift_monitor.detectors.zscore import RollingZScoreDetector
 
-_TS = datetime(2024, 1, 1, tzinfo=timezone.utc)
+_TS = datetime(2024, 1, 1, tzinfo=UTC)
 _SID = "imu_0"
 _CH = "accel_x"
 
@@ -109,7 +109,6 @@ def test_zscore_detects_outlier() -> None:
 
 def test_zscore_warning_level() -> None:
     det = RollingZScoreDetector(window_size=30, warn_threshold=2.0, critical_threshold=5.0)
-    import math
     for _ in range(30):
         det.update(_TS, _SID, _CH, 0.0)
     result = det.update(_TS, _SID, _CH, 3.0)  # will be a clear outlier in a near-zero window

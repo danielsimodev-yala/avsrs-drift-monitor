@@ -1,6 +1,6 @@
-"""Historian – read-only telemetry store interfaces."""
+"""Historian - read-only telemetry store interfaces."""
 
 from avsrs_drift_monitor.historian.base import HistorianBase, TelemetryRecord
 from avsrs_drift_monitor.historian.sqlite_reader import SqliteHistorian
 
-__all__ = ["HistorianBase", "TelemetryRecord", "SqliteHistorian"]
+__all__ = ["HistorianBase", "SqliteHistorian", "TelemetryRecord"]

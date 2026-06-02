@@ -7,7 +7,7 @@ to any control system or historian write interface.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import IntEnum
 from uuid import UUID, uuid4
 
@@ -21,7 +21,7 @@ class AlertLevel(IntEnum):
     CRITICAL = 3
 
     @classmethod
-    def from_severity(cls, sev: Severity) -> "AlertLevel":
+    def from_severity(cls, sev: Severity) -> AlertLevel:
         return cls(int(sev))
 
 
@@ -44,7 +44,7 @@ class Alert:
     tags: dict[str, str] = field(default_factory=dict)
 
     @classmethod
-    def from_detection(cls, result: DetectionResult, detector: str = "unknown") -> "Alert":
+    def from_detection(cls, result: DetectionResult, detector: str = "unknown") -> Alert:
         return cls(
             id=uuid4(),
             raised_at=result.timestamp,

@@ -9,11 +9,11 @@ from __future__ import annotations
 import random
 import sqlite3
 import tempfile
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from enum import Enum
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
-from typing import Iterator
 
 import numpy as np
 
@@ -24,7 +24,7 @@ from avsrs_drift_monitor.historian.base import TelemetryRecord
 # ---------------------------------------------------------------------------
 
 
-class DriftType(str, Enum):
+class DriftType(StrEnum):
     NONE = "none"
     BIAS = "bias"          # constant additive offset
     SCALE = "scale"        # multiplicative gain error
@@ -98,7 +98,7 @@ class TelemetrySimulator:
         return list(self._iter_records(start_time))
 
     def _iter_records(self, start_time: datetime | None = None) -> Iterator[TelemetryRecord]:
-        t0 = start_time or datetime.now(tz=timezone.utc)
+        t0 = start_time or datetime.now(tz=UTC)
         dt = timedelta(seconds=1.0 / self.sample_rate_hz)
         n_samples = int(self.duration_s * self.sample_rate_hz)
         onset_idx = int(n_samples * self.drift_config.onset_fraction)
@@ -109,7 +109,9 @@ class TelemetrySimulator:
                 for channel, (mean, std) in channels.items():
                     value = float(self._rng.normal(mean, std))
                     if i >= onset_idx:
-                        value = self._apply_drift(value, mean, std, i - onset_idx, sensor_id, channel)
+                        value = self._apply_drift(
+                            value, mean, std, i - onset_idx, sensor_id, channel
+                        )
                     yield TelemetryRecord(
                         timestamp=ts,
                         sensor_id=sensor_id,
@@ -141,7 +143,8 @@ class TelemetrySimulator:
                 extra_noise = float(self._rng.normal(0, abs(cfg.magnitude) * std))
                 return value + extra_noise
             case DriftType.RAMP:
-                ramp = cfg.magnitude * std * steps_since_onset / (self.duration_s * self.sample_rate_hz * 0.5)
+                half = self.duration_s * self.sample_rate_hz * 0.5
+                ramp = cfg.magnitude * std * steps_since_onset / half
                 return value + ramp
             case DriftType.SUDDEN:
                 return mean + cfg.magnitude * std

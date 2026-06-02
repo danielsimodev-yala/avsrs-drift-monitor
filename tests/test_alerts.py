@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import json
-import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
-
-import pytest
 
 from avsrs_drift_monitor.alerts.model import Alert, AlertLevel
 from avsrs_drift_monitor.alerts.sinks import CallbackSink, ConsoleSink, FileSink, MultiSink
 from avsrs_drift_monitor.detectors.base import DetectionResult, Severity
 
-_TS = datetime(2024, 1, 1, tzinfo=timezone.utc)
+_TS = datetime(2024, 1, 1, tzinfo=UTC)
 
 
 def _make_result(sev: Severity = Severity.CRITICAL) -> DetectionResult:

@@ -51,10 +51,13 @@ class EWMADetector(DetectorBase):
 
     def reset(self) -> None:
         self._ewma: float | None = None
-        self._ewma_var: float | None = None   # variance of the EWMA estimator
         self._n = 0
-        self._sum = 0.0
-        self._sum_sq = 0.0
+        # Warmup accumulators (frozen after warmup_samples)
+        self._warmup_sum = 0.0
+        self._warmup_sum_sq = 0.0
+        # Frozen baseline (set once warmup completes)
+        self._baseline_mean: float | None = None
+        self._baseline_std: float | None = None
 
     def update(
         self,
@@ -64,43 +67,54 @@ class EWMADetector(DetectorBase):
         value: float,
     ) -> DetectionResult:
         self._n += 1
-        self._sum += value
-        self._sum_sq += value * value
 
-        if self._ewma is None:
-            self._ewma = value
-            self._ewma_var = 0.0
+        # Phase 1 - warmup: accumulate statistics, do not alert
+        if self._n <= self.warmup_samples:
+            self._warmup_sum += value
+            self._warmup_sum_sq += value * value
+            self._ewma = value if self._ewma is None else (
+                self.alpha * value + (1 - self.alpha) * self._ewma
+            )
+            if self._n == self.warmup_samples:
+                # Freeze baseline from warmup window
+                n = self.warmup_samples
+                mean = self._warmup_sum / n
+                var = max((self._warmup_sum_sq / n) - mean**2, 1e-12)
+                self._baseline_mean = mean
+                self._baseline_std = math.sqrt(var)
+            return DetectionResult(
+                timestamp=timestamp,
+                sensor_id=sensor_id,
+                channel=channel,
+                severity=Severity.OK,
+                statistic=0.0,
+                threshold=self.threshold_sigma,
+                message=f"warming up ({self._n}/{self.warmup_samples})",
+            )
+
+        # Phase 2 - active detection against frozen baseline
+        assert self._baseline_mean is not None and self._baseline_std is not None
+        assert self._ewma is not None
+        self._ewma = self.alpha * value + (1 - self.alpha) * self._ewma
+
+        deviation = abs(self._ewma - self._baseline_mean)
+        sigma_count = deviation / self._baseline_std
+
+        if sigma_count >= self.threshold_sigma * 1.5:
+            sev = Severity.CRITICAL
+        elif sigma_count >= self.threshold_sigma:
+            sev = Severity.WARNING
+        elif sigma_count >= self.threshold_sigma * 0.5:
+            sev = Severity.INFO
         else:
-            self._ewma = self.alpha * value + (1 - self.alpha) * self._ewma
-
-        # Welford online variance for baseline std estimation
-        baseline_mean = self._sum / self._n
-        if self._n > 1:
-            baseline_var = (self._sum_sq - self._n * baseline_mean**2) / (self._n - 1)
-            baseline_std = math.sqrt(max(baseline_var, 1e-12))
-        else:
-            baseline_std = 1e-6
-
-        deviation = abs(self._ewma - baseline_mean)
-        threshold = self.threshold_sigma * baseline_std
-
-        if self._n < self.warmup_samples:
             sev = Severity.OK
-            msg = f"warming up ({self._n}/{self.warmup_samples})"
-        elif deviation >= threshold:
-            sigma_count = deviation / baseline_std
-            if sigma_count >= self.threshold_sigma * 1.5:
-                sev = Severity.CRITICAL
-            elif sigma_count >= self.threshold_sigma:
-                sev = Severity.WARNING
-            else:
-                sev = Severity.INFO
+
+        if sev != Severity.OK:
             msg = (
-                f"EWMA deviation {deviation:.4f} exceeds {self.threshold_sigma}σ threshold "
-                f"(baseline_std={baseline_std:.4f}, ewma={self._ewma:.4f})"
+                f"EWMA deviation {deviation:.4f} = {sigma_count:.2f}s "
+                f"(baseline_std={self._baseline_std:.4f}, ewma={self._ewma:.4f})"
             )
         else:
-            sev = Severity.OK
             msg = f"OK (ewma={self._ewma:.4f}, deviation={deviation:.4f})"
 
         return DetectionResult(
@@ -108,7 +122,7 @@ class EWMADetector(DetectorBase):
             sensor_id=sensor_id,
             channel=channel,
             severity=sev,
-            statistic=deviation / baseline_std if baseline_std else 0.0,
+            statistic=sigma_count,
             threshold=self.threshold_sigma,
             message=msg,
         )

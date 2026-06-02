@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -36,7 +35,8 @@ def sample_db(tmp_path: Path) -> Path:
         ("2024-01-01T00:00:01.000000", "gps_0", "hdop", 1.1, "", 1.0),
     ]
     conn.executemany(
-        "INSERT INTO telemetry (timestamp, sensor_id, channel, value, unit, quality) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO telemetry "
+        "(timestamp, sensor_id, channel, value, unit, quality) VALUES (?,?,?,?,?,?)",
         rows,
     )
     conn.commit()
@@ -58,8 +58,8 @@ def test_list_channels(sample_db: Path) -> None:
 
 
 def test_query_range(sample_db: Path) -> None:
-    start = datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
-    end = datetime(2024, 1, 1, 0, 0, 2, tzinfo=timezone.utc)
+    start = datetime(2024, 1, 1, 0, 0, 0, tzinfo=UTC)
+    end = datetime(2024, 1, 1, 0, 0, 2, tzinfo=UTC)
     with SqliteHistorian(sample_db) as h:
         records = h.query("imu_0", "accel_x", start, end)
     assert len(records) == 2
@@ -72,7 +72,7 @@ def test_get_latest(sample_db: Path) -> None:
         rec = h.get_latest("imu_0", "accel_x")
     assert rec is not None
     assert rec.channel == "accel_x"
-    assert rec.timestamp == datetime(2024, 1, 1, 0, 0, 2, tzinfo=timezone.utc)
+    assert rec.timestamp == datetime(2024, 1, 1, 0, 0, 2, tzinfo=UTC)
 
 
 def test_get_latest_missing(sample_db: Path) -> None:
@@ -82,8 +82,8 @@ def test_get_latest_missing(sample_db: Path) -> None:
 
 
 def test_query_empty_range(sample_db: Path) -> None:
-    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    end = datetime(2025, 1, 2, tzinfo=timezone.utc)
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    end = datetime(2025, 1, 2, tzinfo=UTC)
     with SqliteHistorian(sample_db) as h:
         records = h.query("imu_0", "accel_x", start, end)
     assert records == []
@@ -103,7 +103,7 @@ def test_context_manager(sample_db: Path) -> None:
 
 def test_telemetry_record_immutable() -> None:
     rec = TelemetryRecord(
-        timestamp=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        timestamp=datetime(2024, 1, 1, tzinfo=UTC),
         sensor_id="s",
         channel="c",
         value=1.0,

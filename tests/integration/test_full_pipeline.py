@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from pathlib import Path
 
 import pytest
@@ -47,13 +48,13 @@ def test_pipeline_produces_critical_alert(biased_db: Path) -> None:
         )
 
     # Fallback: get all records via full-range workaround
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     with SqliteHistorian(biased_db) as historian:
         records = historian.query(
             "imu_0", "accel_x",
-            start=datetime(2000, 1, 1, tzinfo=timezone.utc),
-            end=datetime(2100, 1, 1, tzinfo=timezone.utc),
+            start=datetime(2000, 1, 1, tzinfo=UTC),
+            end=datetime(2100, 1, 1, tzinfo=UTC),
         )
 
     assert len(records) > 0
@@ -70,7 +71,7 @@ def test_pipeline_produces_critical_alert(biased_db: Path) -> None:
 
     criticals = [a for a in collected if a.level >= AlertLevel.CRITICAL]
     assert len(criticals) > 0, (
-        "Expected at least one CRITICAL alert from 6σ bias drift injection. "
+        "Expected at least one CRITICAL alert from 6-sigma bias drift injection. "
         f"Got {len(collected)} total alerts, 0 CRITICAL."
     )
 
@@ -84,13 +85,13 @@ def test_pipeline_no_drift_no_critical(tmp_path: Path) -> None:
     collected: list[Alert] = []
     sink = CallbackSink(collected.append, min_level=AlertLevel.OK)
 
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     with SqliteHistorian(db) as historian:
         records = historian.query(
             "imu_0", "accel_x",
-            start=datetime(2000, 1, 1, tzinfo=timezone.utc),
-            end=datetime(2100, 1, 1, tzinfo=timezone.utc),
+            start=datetime(2000, 1, 1, tzinfo=UTC),
+            end=datetime(2100, 1, 1, tzinfo=UTC),
         )
 
     ewma = EWMADetector(alpha=0.1, threshold_sigma=3.0, warmup_samples=30)

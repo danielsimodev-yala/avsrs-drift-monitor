@@ -70,17 +70,39 @@ def test_no_write_methods(package: str) -> None:
 
 
 def test_no_forbidden_ast_calls_in_historian() -> None:
-    """AST-level check: historian source must not call sqlite3 write APIs."""
+    """AST-level check: historian source must not call SQLite write/mutation APIs.
+
+    `execute()` is permitted on read-only connections (SELECT only).
+    Forbidden: executemany, executescript, commit, rollback, create_function.
+    Also flags execute() calls whose first argument is a DML/DDL string literal.
+    """
     historian_src = Path(__file__).parent.parent / "src" / "avsrs_drift_monitor" / "historian"
-    _FORBIDDEN_CALLS = {"execute", "executemany", "executescript", "commit"}
+    # Methods that only exist on writable connections / perform mutations
+    _ALWAYS_FORBIDDEN = {"executemany", "executescript", "commit", "rollback", "create_function"}
+    _DML_PREFIXES = ("insert", "update", "delete", "create", "drop", "alter", "replace", "truncate")
+
     violations: list[str] = []
     for py_file in historian_src.glob("**/*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                func = node.func
-                if isinstance(func, ast.Attribute) and func.attr in _FORBIDDEN_CALLS:
-                    violations.append(f"{py_file.name}:{node.lineno} calls .{func.attr}()")
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if not isinstance(func, ast.Attribute):
+                continue
+            method = func.attr.lower()
+            if method in _ALWAYS_FORBIDDEN:
+                violations.append(f"{py_file.name}:{node.lineno} calls .{func.attr}()")
+            elif method == "execute" and node.args:
+                # Only flag if the literal SQL string is a write statement
+                first_arg = node.args[0]
+                if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                    sql_lower = first_arg.value.strip().lower()
+                    if any(sql_lower.startswith(p) for p in _DML_PREFIXES):
+                        violations.append(
+                            f"{py_file.name}:{node.lineno} calls .execute() with DML/DDL: "
+                            f"{first_arg.value[:60]!r}"
+                        )
 
     assert not violations, (
         "Historian source contains forbidden DB write calls:\n"

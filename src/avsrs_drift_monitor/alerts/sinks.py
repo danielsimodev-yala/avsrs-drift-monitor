@@ -28,7 +28,7 @@ class AlertSink(abc.ABC):
     def emit(self, alert: Alert) -> None:
         """Process one alert."""
 
-    def close(self) -> None:
+    def close(self) -> None:  # noqa: B027
         """Release resources. Override as needed."""
 
 

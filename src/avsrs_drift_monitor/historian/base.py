@@ -53,5 +53,5 @@ class HistorianBase(abc.ABC):
     def list_channels(self, sensor_id: str) -> list[str]:
         """Return all channels for *sensor_id*."""
 
-    def close(self) -> None:  # noqa: B027 – intentional non-abstract default
+    def close(self) -> None:  # noqa: B027 - intentional non-abstract default
         """Release any held resources. Subclasses may override."""

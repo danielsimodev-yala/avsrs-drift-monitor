@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import click
 from rich.console import Console
-from rich.table import Table
 
 from avsrs_drift_monitor.alerts.model import Alert, AlertLevel
 from avsrs_drift_monitor.alerts.sinks import ConsoleSink, FileSink, MultiSink
 from avsrs_drift_monitor.detectors.ewma import EWMADetector
 from avsrs_drift_monitor.detectors.zscore import RollingZScoreDetector
+from avsrs_drift_monitor.historian.base import TelemetryRecord
 from avsrs_drift_monitor.historian.sqlite_reader import SqliteHistorian
 from avsrs_drift_monitor.simulator.telemetry import (
     DriftConfig,
@@ -29,7 +29,7 @@ _console = Console()
 @click.group()
 @click.version_option()
 def main() -> None:
-    """AVSRS Drift Monitor – advisory drift detection for AV sensor telemetry."""
+    """AVSRS Drift Monitor - advisory drift detection for AV sensor telemetry."""
 
 
 # ---------------------------------------------------------------------------
@@ -38,15 +38,15 @@ def main() -> None:
 
 
 @main.command()
-@click.option("--duration", default=120.0, show_default=True, help="Simulation duration in seconds.")
+@click.option("--duration", default=120.0, show_default=True, help="Simulation duration (s).")
 @click.option(
     "--drift-type",
     type=click.Choice([d.value for d in DriftType]),
     default=DriftType.BIAS.value,
     show_default=True,
 )
-@click.option("--drift-magnitude", default=5.0, show_default=True, help="Drift magnitude (σ units).")
-@click.option("--onset", default=0.5, show_default=True, help="Drift onset as fraction of duration.")
+@click.option("--drift-magnitude", default=5.0, show_default=True, help="Drift magnitude (sigma).")
+@click.option("--onset", default=0.5, show_default=True, help="Drift onset as fraction of total.")
 @click.option("--sensor-id", default="imu_0", show_default=True)
 @click.option("--channel", default="accel_x", show_default=True)
 @click.option("--seed", default=42, show_default=True, help="RNG seed.")
@@ -76,7 +76,7 @@ def simulate(
     sim = TelemetrySimulator(duration_s=duration, drift_config=drift_cfg, seed=seed)
     _console.print(
         f"[cyan]Simulating {duration}s of telemetry "
-        f"({drift_type} drift @ {onset*100:.0f}%, magnitude={drift_magnitude}σ) …[/cyan]"
+        f"({drift_type} drift @ {onset*100:.0f}%, magnitude={drift_magnitude}s) ...[/cyan]"
     )
     records = sim.generate()
 
@@ -101,7 +101,8 @@ def simulate(
     sinks.close()
     if not criticals and drift_type != DriftType.NONE.value:
         _console.print(
-            "[yellow]Warning: no CRITICAL alerts with drift injected — consider increasing magnitude.[/yellow]"
+            "[yellow]Warning: no CRITICAL alerts with drift injected. "
+            "Consider increasing magnitude.[/yellow]"
         )
 
 
@@ -115,7 +116,10 @@ def simulate(
 @click.option("--sensor", default=None, help="Sensor ID to monitor (default: all).")
 @click.option("--channel", default=None, help="Channel to monitor (default: all).")
 @click.option("--alert-file", default=None, help="Write alerts as NDJSON to this file.")
-@click.option("--min-level", default="WARNING", type=click.Choice(["OK", "INFO", "WARNING", "CRITICAL"]))
+@click.option(
+    "--min-level", default="WARNING",
+    type=click.Choice(["OK", "INFO", "WARNING", "CRITICAL"]),
+)
 def run(
     db: str,
     sensor: str | None,
@@ -139,8 +143,8 @@ def run(
                 # Use full history for offline analysis
                 records_all = historian.query(
                     sid, ch,
-                    start=datetime(2000, 1, 1, tzinfo=timezone.utc),
-                    end=datetime(2100, 1, 1, tzinfo=timezone.utc),
+                    start=datetime(2000, 1, 1, tzinfo=UTC),
+                    end=datetime(2100, 1, 1, tzinfo=UTC),
                 )
                 alerts = _run_detection_on_records(records_all, sid, ch, sinks)
                 criticals = [a for a in alerts if a.level >= AlertLevel.CRITICAL]
@@ -148,7 +152,8 @@ def run(
                 total_critical += len(criticals)
 
         _console.print(
-            f"\n[bold]Scan complete.[/bold] Total alerts: {total_alerts} | CRITICAL: {total_critical}"
+            f"\n[bold]Scan complete.[/bold] "
+            f"Total alerts: {total_alerts} | CRITICAL: {total_critical}"
         )
         sinks.close()
     sys.exit(1 if total_critical else 0)
@@ -162,7 +167,10 @@ def run(
 @main.command()
 @click.option("--db", required=True, type=click.Path(exists=True), help="Path to historian SQLite.")
 @click.option("--output", default=None, help="Output JSON file (default: stdout).")
-@click.option("--min-level", default="WARNING", type=click.Choice(["OK", "INFO", "WARNING", "CRITICAL"]))
+@click.option(
+    "--min-level", default="WARNING",
+    type=click.Choice(["OK", "INFO", "WARNING", "CRITICAL"]),
+)
 def report(db: str, output: str | None, min_level: str) -> None:
     """Generate a JSON drift report from a historian database."""
     min_lv = AlertLevel[min_level]
@@ -181,13 +189,13 @@ def report(db: str, output: str | None, min_level: str) -> None:
             for ch in historian.list_channels(sid):
                 records_all = historian.query(
                     sid, ch,
-                    start=datetime(2000, 1, 1, tzinfo=timezone.utc),
-                    end=datetime(2100, 1, 1, tzinfo=timezone.utc),
+                    start=datetime(2000, 1, 1, tzinfo=UTC),
+                    end=datetime(2100, 1, 1, tzinfo=UTC),
                 )
                 _run_detection_on_records(records_all, sid, ch, sink)
 
     payload = {
-        "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+        "generated_at": datetime.now(tz=UTC).isoformat(),
         "db": str(db),
         "min_level": min_level,
         "total_alerts": len(collected),
@@ -214,7 +222,7 @@ def _build_sinks(alert_file: str | None, min_level: AlertLevel = AlertLevel.INFO
 
 
 def _run_detection_on_records(
-    records: list,
+    records: list[TelemetryRecord],
     sensor_id: str,
     channel: str,
     sink: object,
@@ -227,8 +235,6 @@ def _run_detection_on_records(
     zscore = RollingZScoreDetector(window_size=60, warn_threshold=2.5, critical_threshold=3.5)
 
     alerts: list[Alert] = []
-    target = [(r.sensor_id, r.channel) for r in records if
-              r.sensor_id == sensor_id and r.channel == channel]
     filtered = [r for r in records if r.sensor_id == sensor_id and r.channel == channel]
 
     for rec in filtered:
