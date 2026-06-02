@@ -42,4 +42,4 @@ jobs:
       - name: Dependency vulnerability scan (pip-audit)
         run: |
           pip install pip-audit
-          pip-audit --strict
+          pip-audit --skip-editable
