@@ -50,9 +50,15 @@ def main() -> None:
 @click.option("--sensor-id", default="imu_0", show_default=True)
 @click.option("--channel", default="accel_x", show_default=True)
 @click.option("--seed", default=42, show_default=True, help="RNG seed.")
-@click.option("--output-db", default=None, help="Write simulation SQLite to this path.")
 @click.option(
-    "--alert-file", default=None, help="Write CRITICAL/WARNING alerts as NDJSON to this file."
+    "--output-db", default=None,
+    type=click.Path(dir_okay=False, writable=True),
+    help="Write simulation SQLite to this path.",
+)
+@click.option(
+    "--alert-file", default=None,
+    type=click.Path(dir_okay=False, writable=True),
+    help="Write CRITICAL/WARNING alerts as NDJSON to this file.",
 )
 def simulate(
     duration: float,
@@ -115,7 +121,11 @@ def simulate(
 @click.option("--db", required=True, type=click.Path(exists=True), help="Path to historian SQLite.")
 @click.option("--sensor", default=None, help="Sensor ID to monitor (default: all).")
 @click.option("--channel", default=None, help="Channel to monitor (default: all).")
-@click.option("--alert-file", default=None, help="Write alerts as NDJSON to this file.")
+@click.option(
+    "--alert-file", default=None,
+    type=click.Path(dir_okay=False, writable=True),
+    help="Write alerts as NDJSON to this file.",
+)
 @click.option(
     "--min-level", default="WARNING",
     type=click.Choice(["OK", "INFO", "WARNING", "CRITICAL"]),
@@ -166,7 +176,11 @@ def run(
 
 @main.command()
 @click.option("--db", required=True, type=click.Path(exists=True), help="Path to historian SQLite.")
-@click.option("--output", default=None, help="Output JSON file (default: stdout).")
+@click.option(
+    "--output", default=None,
+    type=click.Path(dir_okay=False, writable=True),
+    help="Output JSON file (default: stdout).",
+)
 @click.option(
     "--min-level", default="WARNING",
     type=click.Choice(["OK", "INFO", "WARNING", "CRITICAL"]),
@@ -229,7 +243,8 @@ def _run_detection_on_records(
 ) -> list[Alert]:
     from avsrs_drift_monitor.alerts.sinks import AlertSink
 
-    assert isinstance(sink, AlertSink)
+    if not isinstance(sink, AlertSink):
+        raise TypeError(f"Expected AlertSink, got {type(sink).__name__}")
 
     ewma = EWMADetector(alpha=0.1, threshold_sigma=3.0, warmup_samples=30)
     zscore = RollingZScoreDetector(window_size=60, warn_threshold=2.5, critical_threshold=3.5)

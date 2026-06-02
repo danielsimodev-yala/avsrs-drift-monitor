@@ -20,10 +20,16 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote as _url_quote
 
 from avsrs_drift_monitor.historian.base import HistorianBase, TelemetryRecord
 
 _ISO_FMT = "%Y-%m-%dT%H:%M:%S.%f"
+
+# Hard caps against adversarial / malformed databases
+_MAX_FIELD_LEN: int = 256
+_MAX_LIST_ROWS: int = 1_000
+_MAX_QUERY_ROWS: int = 50_000
 
 
 def _parse_ts(raw: str) -> datetime:
@@ -33,6 +39,16 @@ def _parse_ts(raw: str) -> datetime:
         return datetime.strptime(raw, _ISO_FMT).replace(tzinfo=UTC)
 
 
+def _check_field(value: str, name: str) -> str:
+    """Reject suspiciously long strings from untrusted DB content."""
+    if len(value) > _MAX_FIELD_LEN:
+        raise ValueError(
+            f"DB field {name!r} exceeds maximum length "
+            f"({len(value)} > {_MAX_FIELD_LEN})"
+        )
+    return value
+
+
 class SqliteHistorian(HistorianBase):
     """Read-only historian backed by a SQLite database file."""
 
@@ -40,8 +56,12 @@ class SqliteHistorian(HistorianBase):
         path = Path(db_path).resolve()
         if not path.exists():
             raise FileNotFoundError(f"Historian database not found: {path}")
-        # uri=True + mode=ro enforces read-only at the OS level
-        uri = f"file:{path}?mode=ro"
+        # Percent-encode the path so that special chars (?, #, &) cannot escape
+        # the path component and alter the URI query string.  mode=ro enforces
+        # read-only at the OS/VFS level — the connection cannot write even if
+        # the process has filesystem write permission on the file.
+        safe_path = _url_quote(str(path), safe="/:\\")
+        uri = f"file:{safe_path}?mode=ro"
         self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
 
@@ -64,10 +84,11 @@ class SqliteHistorian(HistorianBase):
               AND timestamp >= ?
               AND timestamp <  ?
             ORDER BY timestamp ASC
+            LIMIT ?
         """
         rows = self._conn.execute(
             sql,
-            (sensor_id, channel, start.isoformat(), end.isoformat()),
+            (sensor_id, channel, start.isoformat(), end.isoformat(), _MAX_QUERY_ROWS),
         ).fetchall()
         return [self._row_to_record(r) for r in rows]
 
@@ -84,13 +105,14 @@ class SqliteHistorian(HistorianBase):
 
     def list_sensors(self) -> list[str]:
         rows = self._conn.execute(
-            "SELECT DISTINCT sensor_id FROM telemetry ORDER BY sensor_id"
+            f"SELECT DISTINCT sensor_id FROM telemetry ORDER BY sensor_id LIMIT {_MAX_LIST_ROWS}"
         ).fetchall()
         return [r[0] for r in rows]
 
     def list_channels(self, sensor_id: str) -> list[str]:
         rows = self._conn.execute(
-            "SELECT DISTINCT channel FROM telemetry WHERE sensor_id = ? ORDER BY channel",
+            "SELECT DISTINCT channel FROM telemetry "
+            f"WHERE sensor_id = ? ORDER BY channel LIMIT {_MAX_LIST_ROWS}",
             (sensor_id,),
         ).fetchall()
         return [r[0] for r in rows]
@@ -106,10 +128,10 @@ class SqliteHistorian(HistorianBase):
     def _row_to_record(row: sqlite3.Row) -> TelemetryRecord:
         return TelemetryRecord(
             timestamp=_parse_ts(row["timestamp"]),
-            sensor_id=row["sensor_id"],
-            channel=row["channel"],
+            sensor_id=_check_field(row["sensor_id"], "sensor_id"),
+            channel=_check_field(row["channel"], "channel"),
             value=float(row["value"]),
-            unit=row["unit"] or "",
+            unit=_check_field(row["unit"] or "", "unit"),
             quality=float(row["quality"]),
         )
 

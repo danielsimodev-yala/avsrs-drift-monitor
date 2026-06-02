@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Least-privilege token: jobs only need to read the repo and upload results.
+permissions:
+  contents: read
+
 jobs:
   quality:
     name: lint / type / test
@@ -34,3 +38,8 @@ jobs:
 
       - name: Test (pytest, coverage >= 85%)
         run: pytest --cov-fail-under=85
+
+      - name: Dependency vulnerability scan (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit --strict
